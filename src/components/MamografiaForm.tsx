@@ -1,19 +1,51 @@
-import { useState } from "react";
+import axios from "axios";
+import { useCallback, useEffect, useState } from "react";
+import {
+  guardarRegistro,
+  obtenerRegistros,
+  eliminarRegistro,
+  type RegistroGuardado,
+} from "../db";
+
+type Vista = "lista" | "formulario" | "ajustes";
+
+interface Ajustes {
+  unidadMovil: string;
+  evento: string;
+  webhookUrl: string;
+}
+
+function cargarAjustes(): Ajustes {
+  try {
+    const raw = localStorage.getItem("fucam-ajustes");
+    if (raw) return JSON.parse(raw);
+  } catch {
+    /* ignore */
+  }
+  return {
+    unidadMovil: "",
+    evento: "",
+    webhookUrl:
+      "http://localhost:5678/webhook-test/5f644234-8f93-4249-b709-5cc3cf6eb090",
+  };
+}
+
+function guardarAjustes(ajustes: Ajustes) {
+  localStorage.setItem("fucam-ajustes", JSON.stringify(ajustes));
+}
 
 interface FormData {
   // Header
   unidadMovil: string;
-  folio: string;
+  evento: string;
+  numeroPaciente: string;
   fecha: string;
-  acc: string;
-  id: string;
 
   // Datos personales
   apellidoPaterno: string;
   apellidoMaterno: string;
   nombres: string;
   fechaNacimiento: string;
-  edad: string;
   lugarNacimiento: string;
   direccion: string;
   sedeConvenio: string;
@@ -60,8 +92,6 @@ interface FormData {
   secrecionPezonIzquierda: boolean;
   cambiosPielDerecha: boolean;
   cambiosPielIzquierda: boolean;
-  traumatismoDerecha: boolean;
-  traumatismoIzquierda: boolean;
   dolorDerecha: boolean;
   dolorIzquierda: boolean;
 
@@ -75,6 +105,8 @@ interface FormData {
   retraccionPielSi: boolean;
   retraccionPielNo: boolean;
   retraccionPielCuando: string;
+  traumatismoSi: boolean;
+  traumatismoNo: boolean;
   traumatismoCuando: string;
 
   // Fecha último estudio
@@ -83,15 +115,13 @@ interface FormData {
 
 const initialFormData: FormData = {
   unidadMovil: "",
-  folio: "",
+  evento: "",
+  numeroPaciente: "",
   fecha: "",
-  acc: "",
-  id: "",
   apellidoPaterno: "",
   apellidoMaterno: "",
   nombres: "",
   fechaNacimiento: "",
-  edad: "",
   lugarNacimiento: "",
   direccion: "",
   sedeConvenio: "",
@@ -128,8 +158,6 @@ const initialFormData: FormData = {
   secrecionPezonIzquierda: false,
   cambiosPielDerecha: false,
   cambiosPielIzquierda: false,
-  traumatismoDerecha: false,
-  traumatismoIzquierda: false,
   dolorDerecha: false,
   dolorIzquierda: false,
   implantesMarariosSi: false,
@@ -141,6 +169,8 @@ const initialFormData: FormData = {
   retraccionPielSi: false,
   retraccionPielNo: false,
   retraccionPielCuando: "",
+  traumatismoSi: false,
+  traumatismoNo: false,
   traumatismoCuando: "",
   fechaUltimoEstudio: "",
 };
@@ -212,22 +242,389 @@ function Checkbox({
   );
 }
 
+function calcularEdad(fechaNacimiento: string): number | null {
+  if (!fechaNacimiento) return null;
+  const hoy = new Date();
+  const nacimiento = new Date(fechaNacimiento);
+  let edad = hoy.getFullYear() - nacimiento.getFullYear();
+  const m = hoy.getMonth() - nacimiento.getMonth();
+  if (m < 0 || (m === 0 && hoy.getDate() < nacimiento.getDate())) {
+    edad--;
+  }
+  return edad;
+}
+
+function generarFUA(
+  unidadMovil: string,
+  evento: string,
+  numeroPaciente: string,
+): string {
+  const anio = new Date().getFullYear().toString().slice(-2);
+  const um = unidadMovil ? `UM${unidadMovil.padStart(2, "0")}` : "UM00";
+  const ev = evento ? `E${evento.padStart(2, "0")}` : "E00";
+  const pac = numeroPaciente ? numeroPaciente.padStart(3, "0") : "000";
+  return `FUC${anio}${um}${ev}${pac}`;
+}
+
 export default function MamografiaForm() {
+  const [vista, setVista] = useState<Vista>("lista");
+  const [registros, setRegistros] = useState<RegistroGuardado[]>([]);
+  const [editandoId, setEditandoId] = useState<number | null>(null);
   const [form, setForm] = useState<FormData>(initialFormData);
+  const [cargando, setCargando] = useState(false);
+  const [ajustes, setAjustes] = useState<Ajustes>(cargarAjustes);
+
+  const fua = generarFUA(form.unidadMovil, form.evento, form.numeroPaciente);
+  const edadCalculada = calcularEdad(form.fechaNacimiento);
+
+  const cargarRegistros = useCallback(async () => {
+    setCargando(true);
+    try {
+      const datos = await obtenerRegistros();
+      setRegistros(datos);
+    } catch (err) {
+      console.error("Error cargando registros:", err);
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarRegistros();
+  }, [cargarRegistros]);
 
   function update<K extends keyof FormData>(field: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function nuevoRegistro() {
+    // Fecha de hoy en formato YYYY-MM-DD
+    const hoy = new Date().toISOString().slice(0, 10);
+
+    // Calcular siguiente número de paciente
+    let maxNum = 0;
+    for (const reg of registros) {
+      const d = reg.data as FormData;
+      const n = parseInt(d.numeroPaciente, 10);
+      if (!isNaN(n) && n > maxNum) maxNum = n;
+    }
+    const siguienteNum = (maxNum + 1).toString();
+
+    setForm({
+      ...initialFormData,
+      fecha: hoy,
+      numeroPaciente: siguienteNum,
+      unidadMovil: ajustes.unidadMovil,
+      evento: ajustes.evento,
+    });
+    setEditandoId(null);
+    setVista("formulario");
+  }
+
+  function editarRegistro(reg: RegistroGuardado) {
+    setForm({ ...initialFormData, ...(reg.data as FormData) });
+    setEditandoId(reg.id ?? null);
+    setVista("formulario");
+  }
+
+  async function handleEliminar(id: number) {
+    if (!confirm("¿Está seguro de eliminar este registro?")) return;
+    try {
+      await eliminarRegistro(id);
+      await cargarRegistros();
+    } catch (err) {
+      console.error("Error eliminando:", err);
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    console.log("Form data:", form);
-    alert("Formulario guardado correctamente.");
+    try {
+      const registro: RegistroGuardado = {
+        ...(editandoId ? { id: editandoId } : {}),
+        createdAt: "",
+        updatedAt: "",
+        data: { ...form },
+      };
+      await guardarRegistro(registro);
+
+      // Envío opcional al webhook
+      if (ajustes.webhookUrl) {
+        axios.post(ajustes.webhookUrl, form).catch(() => {});
+      }
+
+      alert(
+        editandoId
+          ? "Registro actualizado correctamente."
+          : "Registro guardado correctamente.",
+      );
+      await cargarRegistros();
+      setVista("lista");
+      setForm(initialFormData);
+      setEditandoId(null);
+    } catch (err) {
+      console.error("Error guardando:", err);
+      alert("Error al guardar el registro.");
+    }
   }
 
   function handleReset() {
     setForm(initialFormData);
   }
+
+  function volverALista() {
+    setVista("lista");
+    setForm(initialFormData);
+    setEditandoId(null);
+  }
+
+  // ===================== VISTA LISTA =====================
+  if (vista === "lista") {
+    return (
+      <div className="max-w-4xl mx-auto bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden">
+        {/* Header */}
+        <div className="bg-linear-to-r from-pink-700 to-pink-600 text-white p-5">
+          <div className="flex flex-col sm:flex-row items-center gap-4">
+            <div className="shrink-0 bg-white rounded-full w-16 h-16 flex items-center justify-center">
+              <span className="text-pink-700 font-black text-lg">FUCAM</span>
+            </div>
+            <div className="text-center sm:text-left flex-1">
+              <h1 className="text-xl font-bold">FUCAM, A.C.</h1>
+              <p className="text-pink-100 text-sm">Radiología e Imagen</p>
+              <p className="text-pink-100 text-sm font-medium">
+                Registros de Estudios Mamográficos
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setVista("ajustes")}
+                className="bg-white/20 hover:bg-white/30 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm cursor-pointer"
+              >
+                ⚙ Ajustes
+              </button>
+              <button
+                type="button"
+                onClick={nuevoRegistro}
+                className="bg-white text-pink-700 font-semibold py-2 px-5 rounded-lg hover:bg-pink-50 transition-colors text-sm cursor-pointer shadow-sm"
+              >
+                + Nuevo registro
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-5">
+          {cargando ? (
+            <p className="text-center text-gray-500 py-8">
+              Cargando registros...
+            </p>
+          ) : registros.length === 0 ? (
+            <div className="text-center py-12">
+              <p className="text-gray-400 text-lg mb-2">
+                No hay registros guardados
+              </p>
+              <p className="text-gray-400 text-sm mb-5">
+                Cree un nuevo registro para comenzar.
+              </p>
+              <button
+                type="button"
+                onClick={nuevoRegistro}
+                className="bg-pink-700 hover:bg-pink-800 text-white font-semibold py-2.5 px-6 rounded-lg transition-colors text-sm cursor-pointer"
+              >
+                + Crear primer registro
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-gray-500 mb-3">
+                {registros.length} registro{registros.length !== 1 ? "s" : ""}{" "}
+                guardado{registros.length !== 1 ? "s" : ""}
+              </p>
+              {[...registros]
+                .sort(
+                  (a, b) =>
+                    new Date(b.updatedAt).getTime() -
+                    new Date(a.updatedAt).getTime(),
+                )
+                .map((reg) => {
+                  const d = reg.data as FormData;
+                  const nombre =
+                    [d.nombres, d.apellidoPaterno, d.apellidoMaterno]
+                      .filter(Boolean)
+                      .join(" ") || "Sin nombre";
+                  const folio = generarFUA(
+                    d.unidadMovil,
+                    d.evento,
+                    d.numeroPaciente,
+                  );
+                  return (
+                    <div
+                      key={reg.id}
+                      className="border border-gray-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center gap-3 hover:bg-gray-50 transition-colors"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-gray-800 truncate">
+                          {nombre}
+                        </p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 mt-1">
+                          <span className="font-mono text-pink-700 font-medium">
+                            {folio}
+                          </span>
+                          {d.fecha && <span>Fecha: {d.fecha}</span>}
+                          {d.telefonoCelular && (
+                            <span>Tel: {d.telefonoCelular}</span>
+                          )}
+                          <span>
+                            Guardado:{" "}
+                            {new Date(reg.updatedAt).toLocaleString("es-MX")}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => editarRegistro(reg)}
+                          className="bg-pink-700 hover:bg-pink-800 text-white text-xs font-semibold py-1.5 px-4 rounded-md transition-colors cursor-pointer"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => reg.id && handleEliminar(reg.id)}
+                          className="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold py-1.5 px-4 rounded-md transition-colors border border-red-200 cursor-pointer"
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              <button
+                type="button"
+                onClick={async () => {
+                  // Verificar conexión real haciendo un fetch pequeño
+                  try {
+                    await fetch("https://www.google.com/favicon.ico", {
+                      mode: "no-cors",
+                      cache: "no-store",
+                    });
+                  } catch {
+                    alert(
+                      "No tienes conexión a internet. Conéctate e intenta de nuevo.",
+                    );
+                    return;
+                  }
+                  if (
+                    !confirm(
+                      `¿Está seguro de subir ${registros.length} registro(s) a la nube? Se eliminarán de este dispositivo después de subirlos.`,
+                    )
+                  )
+                    return;
+                  try {
+                    await axios.post(ajustes.webhookUrl, registros);
+
+                    // Borrar todos los registros de IndexedDB
+                    for (const reg of registros) {
+                      if (reg.id) await eliminarRegistro(reg.id);
+                    }
+                    await cargarRegistros();
+
+                    alert(
+                      `${registros.length} registro(s) subidos a la nube y eliminados localmente.`,
+                    );
+                  } catch {
+                    alert("Error al subir registros a la nube.");
+                  }
+                }}
+                className="w-full mt-4 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold py-2.5 px-6 rounded-lg transition-colors text-sm cursor-pointer"
+              >
+                Subir a base de datos
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ===================== VISTA AJUSTES =====================
+  if (vista === "ajustes") {
+    return (
+      <div className="max-w-md mx-auto bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden">
+        <div className="bg-linear-to-r from-pink-700 to-pink-600 text-white p-5">
+          <div className="flex items-center gap-4">
+            <div className="shrink-0 bg-white rounded-full w-12 h-12 flex items-center justify-center">
+              <span className="text-pink-700 font-black text-sm">⚙</span>
+            </div>
+            <div className="flex-1">
+              <h1 className="text-xl font-bold">Ajustes</h1>
+              <p className="text-pink-100 text-sm">
+                Configuración de la unidad
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="p-5 space-y-4">
+          <TextInput
+            label="Unidad Móvil (número)"
+            value={ajustes.unidadMovil}
+            onChange={(v) =>
+              setAjustes((prev) => ({ ...prev, unidadMovil: v }))
+            }
+            placeholder="Ej: 3"
+          />
+          <TextInput
+            label="Evento (número)"
+            value={ajustes.evento}
+            onChange={(v) => setAjustes((prev) => ({ ...prev, evento: v }))}
+            placeholder="Ej: 5"
+          />
+          <TextInput
+            label="URL del webhook (POST)"
+            value={ajustes.webhookUrl}
+            onChange={(v) => setAjustes((prev) => ({ ...prev, webhookUrl: v }))}
+            placeholder="https://..."
+          />
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                guardarAjustes(ajustes);
+                setVista("lista");
+              }}
+              className="flex-1 bg-pink-700 hover:bg-pink-800 text-white font-semibold py-2.5 px-6 rounded-lg transition-colors text-sm cursor-pointer"
+            >
+              Guardar ajustes
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAjustes(cargarAjustes());
+                setVista("lista");
+              }}
+              className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 px-6 rounded-lg transition-colors text-sm border border-gray-300 cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+
+          {ajustes.unidadMovil || ajustes.evento ? (
+            <div className="bg-pink-50 border border-pink-200 rounded-lg p-3 text-center">
+              <p className="text-xs text-gray-500 mb-1">
+                Vista previa del folio:
+              </p>
+              <span className="text-base font-bold text-pink-800 tracking-wider font-mono">
+                {generarFUA(ajustes.unidadMovil, ajustes.evento, "001")}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  // ===================== VISTA FORMULARIO =====================
 
   return (
     <form
@@ -240,28 +637,31 @@ export default function MamografiaForm() {
           <div className="shrink-0 bg-white rounded-full w-16 h-16 flex items-center justify-center">
             <span className="text-pink-700 font-black text-lg">FUCAM</span>
           </div>
-          <div className="text-center sm:text-left">
+          <div className="text-center sm:text-left flex-1">
             <h1 className="text-xl font-bold">FUCAM, A.C.</h1>
             <p className="text-pink-100 text-sm">Radiología e Imagen</p>
             <p className="text-pink-100 text-sm font-medium">
-              Hoja Clínica de Estudio Mamográfico
+              {editandoId ? "Editando Registro" : "Nuevo Estudio Mamográfico"}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={volverALista}
+            className="bg-white/20 hover:bg-white/30 text-white font-semibold py-2 px-5 rounded-lg transition-colors text-sm cursor-pointer"
+          >
+            ← Volver a lista
+          </button>
         </div>
       </div>
 
       <div className="p-5 space-y-5">
         {/* ===== DATOS ADMINISTRATIVOS ===== */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <TextInput
-            label="Unidad Móvil"
-            value={form.unidadMovil}
-            onChange={(v) => update("unidadMovil", v)}
-          />
-          <TextInput
-            label="Folio"
-            value={form.folio}
-            onChange={(v) => update("folio", v)}
+            label="# Paciente en evento"
+            value={form.numeroPaciente}
+            onChange={(v) => update("numeroPaciente", v)}
+            placeholder="Ej: 12"
           />
           <TextInput
             label="Fecha"
@@ -269,16 +669,22 @@ export default function MamografiaForm() {
             value={form.fecha}
             onChange={(v) => update("fecha", v)}
           />
-          <TextInput
-            label="ACC"
-            value={form.acc}
-            onChange={(v) => update("acc", v)}
-          />
-          <TextInput
-            label="ID"
-            value={form.id}
-            onChange={(v) => update("id", v)}
-          />
+        </div>
+
+        {/* FUA generado automáticamente */}
+        <div className="bg-pink-50 border border-pink-200 rounded-lg p-3 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold text-gray-700">
+            Folio FUA:
+          </span>
+          <span className="text-base font-bold text-pink-800 tracking-wider font-mono">
+            {fua}
+          </span>
+          <span className="text-[11px] text-gray-500">
+            | UM: {form.unidadMovil || "—"} | Evento: {form.evento || "—"}
+          </span>
+          <span className="text-[11px] text-gray-500 ml-auto">
+            Generado automáticamente
+          </span>
         </div>
 
         {/* ===== DATOS PERSONALES ===== */}
@@ -308,12 +714,12 @@ export default function MamografiaForm() {
               value={form.fechaNacimiento}
               onChange={(v) => update("fechaNacimiento", v)}
             />
-            <TextInput
-              label="Edad"
-              type="number"
-              value={form.edad}
-              onChange={(v) => update("edad", v)}
-            />
+            <div>
+              <FieldLabel>Edad</FieldLabel>
+              <p className="w-full border border-gray-200 rounded-md px-2.5 py-1.5 text-sm bg-gray-100 text-gray-700">
+                {edadCalculada !== null ? `${edadCalculada} años` : "—"}
+              </p>
+            </div>
             <TextInput
               label="Lugar de nacimiento"
               value={form.lugarNacimiento}
@@ -580,11 +986,6 @@ export default function MamografiaForm() {
                     izq: "cambiosPielIzquierda" as const,
                   },
                   {
-                    label: "Traumatismo (golpe)",
-                    der: "traumatismoDerecha" as const,
-                    izq: "traumatismoIzquierda" as const,
-                  },
-                  {
                     label: "Dolor",
                     der: "dolorDerecha" as const,
                     izq: "dolorIzquierda" as const,
@@ -694,25 +1095,59 @@ export default function MamografiaForm() {
                   checked={form.retraccionPielNo}
                   onChange={(v) => {
                     update("retraccionPielNo", v);
-                    if (v) update("retraccionPielSi", false);
+                    if (v) {
+                      update("retraccionPielSi", false);
+                      update("retraccionPielCuando", "");
+                    }
                   }}
                 />
-                <TextInput
-                  label="¿Cuándo?"
-                  value={form.retraccionPielCuando}
-                  onChange={(v) => update("retraccionPielCuando", v)}
-                  className="flex-1 min-w-35"
-                />
+                {form.retraccionPielSi && (
+                  <TextInput
+                    label="Fecha de inicio/detección"
+                    type="date"
+                    value={form.retraccionPielCuando}
+                    onChange={(v) => update("retraccionPielCuando", v)}
+                    className="flex-1 min-w-35"
+                  />
+                )}
               </div>
             </div>
 
-            {/* Traumatismo cuándo */}
+            {/* Traumatismo */}
             <div className="border border-gray-200 rounded-lg p-3 bg-gray-50/50">
-              <TextInput
-                label="Traumatismo (golpe) — ¿Cuándo?"
-                value={form.traumatismoCuando}
-                onChange={(v) => update("traumatismoCuando", v)}
-              />
+              <p className="text-sm font-semibold text-gray-700 mb-2">
+                Traumatismo (golpe)
+              </p>
+              <div className="flex flex-wrap items-center gap-4">
+                <Checkbox
+                  label="Sí"
+                  checked={form.traumatismoSi}
+                  onChange={(v) => {
+                    update("traumatismoSi", v);
+                    if (v) update("traumatismoNo", false);
+                  }}
+                />
+                <Checkbox
+                  label="No"
+                  checked={form.traumatismoNo}
+                  onChange={(v) => {
+                    update("traumatismoNo", v);
+                    if (v) {
+                      update("traumatismoSi", false);
+                      update("traumatismoCuando", "");
+                    }
+                  }}
+                />
+                {form.traumatismoSi && (
+                  <TextInput
+                    label="Fecha del traumatismo"
+                    type="date"
+                    value={form.traumatismoCuando}
+                    onChange={(v) => update("traumatismoCuando", v)}
+                    className="flex-1 min-w-35"
+                  />
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -732,53 +1167,13 @@ export default function MamografiaForm() {
           </div>
         </div>
 
-        {/* ===== CONSENTIMIENTO ===== */}
-        <div>
-          <SectionTitle>
-            Consentimiento al Aviso de Privacidad y Corresponsabilidad
-          </SectionTitle>
-          <div className="mt-3 text-[11px] text-gray-600 leading-relaxed bg-gray-50 border border-gray-200 rounded-lg p-3 max-h-40 overflow-y-auto">
-            <p>
-              En virtud de que no manifesté mi oposición para que mis datos
-              personales sean tratados, en este acto reconozco haber otorgado mi
-              consentimiento para ello, siendo válido para todos los servicios
-              de trabajo social, campañas de pesquisa, hospitalización,
-              quirófanos, medicina nuclear, radioterapia, radiología e imagen,
-              quimioterapia, laboratorio de análisis clínico, banco de prótesis
-              mamarias, estudios médicos en patología mamaria, maligna y benigna
-              en mujeres adultas, investigación y consulta externa, que de ahora
-              y adelante reciba de esta institución, independientemente de
-              motivo por el cual se me otorguen los mismos.
-            </p>
-            <p className="mt-2">
-              Declaro bajo protesta de decir la verdad que he leído en su
-              totalidad el aviso de privacidad y entiendo plenamente su alcance
-              y contenido. Por medio del presente otorgo mi consentimiento para
-              que FUCAM, A.C. trate mis datos personales y sensibles, y la
-              transferencia de estos de acuerdo con el aviso de privacidad.
-            </p>
-            <p className="mt-2">
-              Consulte nuestro aviso de privacidad completo en la siguiente
-              página:{" "}
-              <a
-                href="https://www.fucam.org.mx/aviso-de-privacidad"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-pink-700 underline"
-              >
-                https://www.fucam.org.mx/aviso-de-privacidad
-              </a>
-            </p>
-          </div>
-        </div>
-
         {/* ===== BOTONES ===== */}
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <button
             type="submit"
             className="flex-1 bg-pink-700 hover:bg-pink-800 active:bg-pink-900 text-white font-semibold py-2.5 px-6 rounded-lg transition-colors text-sm cursor-pointer"
           >
-            Guardar formulario
+            {editandoId ? "Actualizar registro" : "Guardar registro"}
           </button>
           <button
             type="button"
@@ -787,17 +1182,14 @@ export default function MamografiaForm() {
           >
             Limpiar formulario
           </button>
+          <button
+            type="button"
+            onClick={volverALista}
+            className="flex-1 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-semibold py-2.5 px-6 rounded-lg transition-colors text-sm border border-gray-300 cursor-pointer"
+          >
+            Cancelar
+          </button>
         </div>
-      </div>
-
-      {/* ===== FOOTER ===== */}
-      <div className="bg-gray-50 border-t border-gray-200 px-5 py-3 text-center text-[10px] text-gray-400">
-        F-RD-01 Ver.05 — PROHIBIDA SU REPRODUCCIÓN TOTAL O PARCIAL SIN
-        AUTORIZACIÓN DEL RESPONSABLE DE CONTROL DE DOCUMENTOS
-        <br />
-        Av. Bordo No. 100, Col. Ejido Viejo Santa Úrsula Coapa, Alcaldía
-        Coyoacán, CP 04980. Ciudad de México. Tel. 5556780600.
-        fucam@fucam.org.mx
       </div>
     </form>
   );
