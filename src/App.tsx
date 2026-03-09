@@ -32,17 +32,6 @@ function App() {
 
         <button
           type="button"
-          onClick={() => setPagina("capturaClinica")}
-          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-            pagina === "capturaClinica"
-              ? "bg-pink-700 text-white shadow-sm"
-              : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
-          }`}
-        >
-          Captura Clínica
-        </button>
-        <button
-          type="button"
           onClick={() => setPagina("altaSeguimiento")}
           className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
             pagina === "altaSeguimiento"

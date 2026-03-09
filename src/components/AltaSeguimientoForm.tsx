@@ -1,3 +1,4 @@
+import axios from "axios";
 import { useState } from "react";
 
 /* ─── Tiny reusable UI pieces (same style as MamografiaForm) ─── */
@@ -254,10 +255,14 @@ export default function AltaSeguimientoForm({
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     console.log("Alta seguimiento:", form);
-    alert("Alta de seguimiento registrada (solo UI).");
+
+    const raw = localStorage.getItem("fucam-ajustes");
+    const ajustes = JSON.parse(raw!);
+
+    await axios.post(ajustes.webhookUrls[1], form);
   }
 
   function handleReset() {

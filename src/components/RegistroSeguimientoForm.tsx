@@ -1,3 +1,4 @@
+import axios from "axios";
 import { useState } from "react";
 
 /* ─── Tiny reusable UI pieces (same style as MamografiaForm) ─── */
@@ -232,10 +233,14 @@ export default function RegistroSeguimientoForm({
     form.resultadoIntento,
   );
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     console.log("Registro seguimiento:", form);
-    alert("Registro de seguimiento guardado (solo UI).");
+
+    const raw = localStorage.getItem("fucam-ajustes");
+    const ajustes = JSON.parse(raw!);
+
+    await axios.post(ajustes.webhookUrls[2], form);
   }
 
   function handleReset() {

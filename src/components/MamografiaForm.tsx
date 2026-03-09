@@ -12,22 +12,38 @@ type Vista = "lista" | "formulario" | "ajustes";
 interface Ajustes {
   unidadMovil: string;
   evento: string;
-  webhookUrl: string;
+  webhookUrls: string[];
 }
 
 function cargarAjustes(): Ajustes {
+  const defaults: Ajustes = {
+    unidadMovil: "",
+    evento: "",
+    webhookUrls: [
+      "http://localhost:5678/webhook-test/5f644234-8f93-4249-b709-5cc3cf6eb090",
+      "",
+      "",
+    ],
+  };
   try {
     const raw = localStorage.getItem("fucam-ajustes");
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const urls = Array.isArray(parsed.webhookUrls)
+        ? parsed.webhookUrls
+        : parsed.webhookUrl
+          ? [parsed.webhookUrl]
+          : [];
+      return {
+        ...defaults,
+        ...parsed,
+        webhookUrls: [urls[0] ?? "", urls[1] ?? "", urls[2] ?? ""],
+      };
+    }
   } catch {
     /* ignore */
   }
-  return {
-    unidadMovil: "",
-    evento: "",
-    webhookUrl:
-      "http://localhost:5678/webhook-test/5f644234-8f93-4249-b709-5cc3cf6eb090",
-  };
+  return defaults;
 }
 
 function guardarAjustes(ajustes: Ajustes) {
@@ -348,11 +364,6 @@ export default function MamografiaForm() {
       };
       await guardarRegistro(registro);
 
-      // Envío opcional al webhook
-      if (ajustes.webhookUrl) {
-        axios.post(ajustes.webhookUrl, form).catch(() => {});
-      }
-
       alert(
         editandoId
           ? "Registro actualizado correctamente."
@@ -522,7 +533,7 @@ export default function MamografiaForm() {
                   )
                     return;
                   try {
-                    await axios.post(ajustes.webhookUrl, registros);
+                    await axios.post(ajustes.webhookUrls[0], registros);
 
                     // Borrar todos los registros de IndexedDB
                     for (const reg of registros) {
@@ -581,9 +592,39 @@ export default function MamografiaForm() {
             placeholder="Ej: 5"
           />
           <TextInput
-            label="URL del webhook (POST)"
-            value={ajustes.webhookUrl}
-            onChange={(v) => setAjustes((prev) => ({ ...prev, webhookUrl: v }))}
+            label="URL del webhook 1 (POST)"
+            value={ajustes.webhookUrls[0] ?? ""}
+            onChange={(v) =>
+              setAjustes((prev) => {
+                const urls = [...(prev.webhookUrls ?? []), "", "", ""];
+                urls[0] = v;
+                return { ...prev, webhookUrls: urls.slice(0, 3) };
+              })
+            }
+            placeholder="https://..."
+          />
+          <TextInput
+            label="URL del webhook 2 (POST)"
+            value={ajustes.webhookUrls[1] ?? ""}
+            onChange={(v) =>
+              setAjustes((prev) => {
+                const urls = [...(prev.webhookUrls ?? []), "", "", ""];
+                urls[1] = v;
+                return { ...prev, webhookUrls: urls.slice(0, 3) };
+              })
+            }
+            placeholder="https://..."
+          />
+          <TextInput
+            label="URL del webhook 3 (POST)"
+            value={ajustes.webhookUrls[2] ?? ""}
+            onChange={(v) =>
+              setAjustes((prev) => {
+                const urls = [...(prev.webhookUrls ?? []), "", "", ""];
+                urls[2] = v;
+                return { ...prev, webhookUrls: urls.slice(0, 3) };
+              })
+            }
             placeholder="https://..."
           />
           <div className="flex gap-3 pt-2">
