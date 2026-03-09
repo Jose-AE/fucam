@@ -3,7 +3,6 @@ import "./App.css";
 import MamografiaForm from "./components/MamografiaForm";
 import AltaSeguimientoForm from "./components/AltaSeguimientoForm";
 import RegistroSeguimientoForm from "./components/RegistroSeguimientoForm";
-import CapturaClinicaForm from "./components/CapturaClinicaForm";
 
 type Pagina =
   | "mamografia"
@@ -21,11 +20,10 @@ function App() {
         <button
           type="button"
           onClick={() => setPagina("mamografia")}
-          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-            pagina === "mamografia"
+          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${pagina === "mamografia"
               ? "bg-pink-700 text-white shadow-sm"
               : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
-          }`}
+            }`}
         >
           Datos del paciente
         </button>
@@ -33,22 +31,20 @@ function App() {
         <button
           type="button"
           onClick={() => setPagina("altaSeguimiento")}
-          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-            pagina === "altaSeguimiento"
+          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${pagina === "altaSeguimiento"
               ? "bg-pink-700 text-white shadow-sm"
               : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
-          }`}
+            }`}
         >
           Alta de Seguimiento
         </button>
         <button
           type="button"
           onClick={() => setPagina("registroSeguimiento")}
-          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-            pagina === "registroSeguimiento"
+          className={`py-2 px-4 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${pagina === "registroSeguimiento"
               ? "bg-pink-700 text-white shadow-sm"
               : "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
-          }`}
+            }`}
         >
           Registro de Seguimiento
         </button>
@@ -62,9 +58,7 @@ function App() {
       {pagina === "registroSeguimiento" && (
         <RegistroSeguimientoForm onVolver={() => setPagina("mamografia")} />
       )}
-      {pagina === "capturaClinica" && (
-        <CapturaClinicaForm onVolver={() => setPagina("mamografia")} />
-      )}
+
     </div>
   );
 }
