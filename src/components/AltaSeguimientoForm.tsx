@@ -257,6 +257,11 @@ export default function AltaSeguimientoForm({
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+
+    alert(
+      "Alta de seguimiento guardada. Se enviará una notificación al equipo de FUCAM para su seguimiento.",
+    );
+
     console.log("Alta seguimiento:", form);
 
     const raw = localStorage.getItem("fucam-ajustes");

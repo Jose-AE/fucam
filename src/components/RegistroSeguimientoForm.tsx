@@ -237,6 +237,10 @@ export default function RegistroSeguimientoForm({
     e.preventDefault();
     console.log("Registro seguimiento:", form);
 
+    alert(
+      "Registro de seguimiento guardado. Se enviará una notificación al equipo de FUCAM para su seguimiento.",
+    );
+
     const raw = localStorage.getItem("fucam-ajustes");
     const ajustes = JSON.parse(raw!);
 
